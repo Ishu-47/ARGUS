@@ -17,6 +17,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [health, setHealth] = useState(null)
   const [batch, setBatch] = useState(null)
+  const [selectedCsv, setSelectedCsv] = useState('')
+  const [uploadProgress, setUploadProgress] = useState(0)
   const [active, setActive] = useState('analyze')
 
   useEffect(() => {
@@ -46,20 +48,24 @@ export default function App() {
 
   async function uploadCsv(file) {
     if (!file) return
-    setBusy(true); setError(''); setResult(null)
+    setBusy(true); setError(''); setResult(null); setBatch(null)
+    setSelectedCsv(file.name); setUploadProgress(0)
     const form = new FormData(); form.append('file', file)
     try {
-      const { data } = await axios.post(`${API}/api/predict/csv`, form)
+      const { data } = await axios.post(`${API}/api/predict/csv`, form, {
+        onUploadProgress: event => {
+          if (event.total) setUploadProgress(Math.round(event.loaded * 100 / event.total))
+        }
+      })
       setBatch(data)
       setHistory(old => [...data.results.slice(0, 8), ...old].slice(0, 8))
     } catch (err) {
-      setError(err.response?.data?.detail || 'CSV analysis failed.')
+      setError(err.response?.data?.detail || err.message || 'CSV analysis failed. Check the backend terminal.')
     } finally { setBusy(false) }
   }
 
   function loadSample() {
     const sample = { ...values }
-    // Plausible neutral starter values; this is NOT a known real transaction.
     sample.Time = '50000'; sample.Amount = '1250'
     setValues(sample); setError('')
   }
@@ -91,7 +97,7 @@ export default function App() {
         <section className="panel input-panel">
           <div className="panel-head"><div><span className="eyebrow">ANALYSIS ENGINE</span><h2>{active === 'batch' ? 'Batch screening' : 'Analyze a transaction'}</h2></div><span className="step">01 / INPUT</span></div>
           <div className="tabs"><button className={active === 'analyze' ? 'tab active' : 'tab'} onClick={() => setActive('analyze')}>Single transaction</button><button className={active === 'batch' ? 'tab active' : 'tab'} onClick={() => setActive('batch')}>CSV upload</button></div>
-          {active === 'batch' ? <div className="upload-zone"><Upload size={28}/><h3>Screen a transaction dataset</h3><p>Upload a CSV containing Time, Amount and V1–V28 columns.</p><label className="primary-btn upload-btn">Choose CSV<input type="file" accept=".csv" onChange={e => uploadCsv(e.target.files?.[0])}/></label><small>Keep the dataset's original feature columns. The Class target column is ignored.</small></div> :
+          {active === 'batch' ? <div className="upload-zone"><Upload size={28}/><h3>Screen a transaction dataset</h3><p>Upload a CSV containing Time, Amount and V1–V28 columns.</p><label className="primary-btn upload-btn">{busy ? `Uploading ${uploadProgress}%` : 'Choose CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file) uploadCsv(file); e.target.value = '' }}/></label>{selectedCsv && <small className="selected-file">{busy ? `Processing ${selectedCsv}...` : `Selected: ${selectedCsv}`}</small>}<small>Keep the dataset's original feature columns. The Class target column is ignored.</small></div> :
           <form onSubmit={analyze}>
             <div className="form-intro"><p>Enter the 30 model features. For the PCA-transformed V1–V28 columns, use values from the same feature space as the training dataset.</p><button type="button" className="text-btn" onClick={loadSample}>Load neutral example</button></div>
             <div className="field-grid">{features.map(f => <label className="field" key={f}><span>{f}</span><input type="number" step="any" value={values[f] ?? '0'} onChange={e => setValues(v => ({...v, [f]: e.target.value}))}/></label>)}</div>
@@ -110,7 +116,7 @@ export default function App() {
             {result.explanations?.length ? result.explanations.map(x => <div className="explain-row" key={x.feature}><div><b>{x.feature}</b><small>{x.direction === 'increases_fraud_risk' ? 'Pushes toward fraud' : 'Pushes away from fraud'}</small></div><strong className={x.contribution > 0 ? 'positive' : 'negative'}>{x.contribution > 0 ? '+' : ''}{x.contribution.toFixed(4)}</strong></div>) : <p className="muted">SHAP explanation unavailable for this prediction. Prediction itself is unaffected.</p>}
             <div className="model-foot">Powered by {result.model_name}</div>
           </div> :
-          <div className="batch-result"><div className="batch-total">{batch.total}<small>Transactions screened</small></div><div className="batch-stats"><div><b className="danger-text">{batch.fraud_count}</b><small>Flagged fraud</small></div><div><b>{batch.legitimate_count}</b><small>Legitimate</small></div></div><div className="progress"><div style={{width:`${batch.total ? batch.fraud_count/batch.total*100 : 0}%`}}/></div><p className="muted">Batch complete. The first 8 results are added to the session history.</p><button className="text-btn" onClick={() => {setBatch(null);setActive('analyze')}}>Analyze another transaction</button></div>}
+          <div className="batch-result"><div className="batch-total">{batch.total}<small>Transactions screened</small></div><div className="batch-stats"><div><b className="danger-text">{batch.fraud_count}</b><small>Flagged fraud</small></div><div><b>{batch.legitimate_count}</b><small>Legitimate</small></div></div><div className="progress"><div style={{width:`${batch.total ? batch.fraud_count/batch.total*100 : 0}%`}}/></div><p className="muted">Batch complete. {batch.returned_count ?? batch.results.length} sample predictions are available in session history{batch.truncated ? '; the full dataset was screened, but only a preview is returned.' : '.'}</p><button className="text-btn" onClick={() => {setBatch(null);setActive('analyze')}}>Analyze another transaction</button></div>}
         </section>
       </div>
 
