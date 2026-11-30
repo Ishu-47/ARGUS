@@ -1,4 +1,6 @@
 from pydantic import BaseModel, Field
+from typing import Any
+
 
 class TransactionRequest(BaseModel):
     Time: float = Field(ge=0)
@@ -39,3 +41,10 @@ class PredictionResponse(BaseModel):
     risk_level: str
     threshold: float
     model_name: str
+    explanations: list[dict[str, Any]] = []
+
+class BatchPredictionResponse(BaseModel):
+    total: int
+    fraud_count: int
+    legitimate_count: int
+    results: list[PredictionResponse]
